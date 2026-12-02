@@ -7,6 +7,11 @@ export type Transport = {
   onMessage: (fn: (msg: unknown, from: string) => void) => void;
   onPeer: (fn: (peer: string, joined: boolean) => void) => void;
   leave: () => void;
+  /**
+   * Check that the rendezvous servers still answer, replacing any connection that has gone quiet. Resolves
+   * to how many answered. Transports without such servers leave it out.
+   */
+  checkRelays?: () => Promise<number>;
 };
 
 /** Messages bigger than this are dropped unread (a full sync is a few KB; builds lists stay well under). */
@@ -15,12 +20,94 @@ export const MAX_MESSAGE_BYTES = 512 * 1024;
 const APP_ID = 'ultimate-noita-companion';
 
 /**
+ * Nostr relays that carry the handshake. Every device must share at least one, so changing this list strands
+ * devices still on an older build unless some entries stay: the first two are the ones Trystero's default pick
+ * gave older builds that still work. The rest accepted Trystero's ephemeral events when tested (2026-12).
+ * Left out: relay.damus.io (rate-limits, then bans, the announce rate) and offchain.pub (web-of-trust only).
+ */
+export const RELAYS = [
+  'wss://testr.nymble.world',
+  'wss://nostr.red5d.dev',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://nostr.mom',
+  'wss://cdn.satellite.earth',
+  'wss://nostr.oxtr.dev',
+  'wss://relay.nostr.net',
+];
+
+/** How long a relay gets to answer a ping before its connection counts as dead. */
+const RELAY_PING_MS = 6000;
+
+/**
+ * Ping each open relay socket; replace the ones that stay silent. A socket can look open long after its
+ * connection died (the device slept, the Wi-Fi changed, the router dropped it), and Trystero only reconnects
+ * when the socket reports closing. Meanwhile no announcements arrive and devices can't find each other again.
+ */
+export async function pingRelays(sockets: WebSocket[], timeoutMs = RELAY_PING_MS): Promise<number> {
+  const alive = await Promise.all(
+    sockets.map(
+      (ws) =>
+        new Promise<boolean>((resolve) => {
+          if (ws.readyState !== WebSocket.OPEN) return resolve(false);
+          const id = `ping${Math.random().toString(36).slice(2, 10)}`;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = (ok: boolean) => {
+            clearTimeout(timer);
+            ws.removeEventListener('message', onMessage);
+            resolve(ok);
+          };
+          // Any reply proves the connection lives (some relays answer a REQ with a NOTICE, not an EOSE).
+          const onMessage = () => {
+            finish(true);
+            try {
+              ws.send(JSON.stringify(['CLOSE', id]));
+            } catch {
+              /* closing anyway */
+            }
+          };
+          ws.addEventListener('message', onMessage);
+          timer = setTimeout(() => {
+            finish(false);
+            dropSocket(ws);
+          }, timeoutMs);
+          try {
+            // A query that matches nothing: the relay answers at once with end-of-stored-events.
+            ws.send(JSON.stringify(['REQ', id, { ids: ['0'.repeat(64)], limit: 1 }]));
+          } catch {
+            clearTimeout(timer);
+            finish(false);
+            dropSocket(ws);
+          }
+        }),
+    ),
+  );
+  return alive.filter(Boolean).length;
+}
+
+/**
+ * Close a dead socket and have its owner reconnect now. On a dead connection the close handshake can't
+ * finish, so the browser may hold off the close event for up to a minute: run the owner's handler at once.
+ */
+function dropSocket(ws: WebSocket) {
+  const onClose = ws.onclose;
+  ws.onclose = null;
+  ws.onmessage = null;
+  try {
+    ws.close();
+  } catch {
+    /* already closed */
+  }
+  onClose?.call(ws, new CloseEvent('close'));
+}
+
+/**
  * WebRTC through Trystero. Public Nostr relays only carry the handshake, which Trystero encrypts with the
  * room password (the pairing key); data then flows peer to peer, directly over the LAN when devices share one.
  */
 export async function p2pTransport(roomId: string, password: string): Promise<Transport> {
-  const { joinRoom } = await import('trystero');
-  const room = joinRoom({ appId: APP_ID, password, maxReceiveBytes: MAX_MESSAGE_BYTES }, roomId);
+  const { joinRoom, getRelaySockets, resumeRelayReconnection } = await import('trystero');
+  const room = joinRoom({ appId: APP_ID, password, maxReceiveBytes: MAX_MESSAGE_BYTES, relayConfig: { urls: RELAYS } }, roomId);
   const action = room.makeAction<string>('sync');
   let onMsg: (msg: unknown, from: string) => void = () => {};
   action.onMessage = (data, { peerId }) => {
@@ -39,6 +126,12 @@ export async function p2pTransport(roomId: string, password: string): Promise<Tr
       room.onPeerLeave = (p) => fn(p, false);
     },
     leave: () => void room.leave(),
+    checkRelays: () => {
+      // Trystero holds reconnection while the browser says it's offline and resumes on the "online" event,
+      // which a device waking from sleep can miss.
+      if (navigator.onLine !== false) resumeRelayReconnection();
+      return pingRelays(Object.values(getRelaySockets()));
+    },
   };
 }
 

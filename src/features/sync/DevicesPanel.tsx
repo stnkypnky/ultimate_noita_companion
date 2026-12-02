@@ -14,7 +14,7 @@ import { ensureGroup, pairLink, renameDeviceTo, setAutoSync, syncDevicesNow, unp
 const KIND_LABEL = { progress: 'save progress', reveals: 'reveals', settings: 'settings', builds: 'saved builds', live: 'live run', runs: 'run history' } as const;
 
 export function DevicesPanel() {
-  const { group, auto, status, peers, last, mismatch, error } = useSync();
+  const { group, auto, status, peers, relays, last, mismatch, error } = useSync();
   const watching = useSaveWatch((s) => s.status === 'live');
   const now = useNow();
   const [showPair, setShowPair] = useState(false);
@@ -34,6 +34,8 @@ export function DevicesPanel() {
               <p>
                 Connected to <b>{peers.map((p) => p.name).join(', ')}</b>
               </p>
+            ) : relays === 0 ? (
+              <p className="text-muted">Can’t reach the servers that introduce your devices. Check this device’s internet connection, then press Sync now.</p>
             ) : (
               <p className="text-muted">{status === 'connecting' ? 'Looking for your other devices…' : 'Waiting for your other devices to open the companion.'}</p>
             )}
