@@ -22,8 +22,6 @@ type SyncState = {
   auto: boolean;
   status: 'off' | 'connecting' | 'online' | 'error';
   peers: Peer[];
-  /** How many rendezvous servers answered the last check (unset until checked, or same-device testing). */
-  relays?: number;
   /** Last thing that arrived from another device. */
   last?: { kind: Kind; from: string; at: number };
   /** Set when a device sent a save made for different game data (update the app on both). */
@@ -99,7 +97,7 @@ export const pairLink = (g: Group) => `${location.origin}${import.meta.env.BASE_
 export async function unpair() {
   stop();
   ls.set(GROUP_KEY, null);
-  useSync.setState({ group: null, peers: [], status: 'off', last: undefined, relays: undefined });
+  useSync.setState({ group: null, peers: [], status: 'off', last: undefined });
 }
 
 export async function setAutoSync(on: boolean) {
@@ -242,65 +240,9 @@ let engine: Engine | null = null;
 let generation = 0;
 const local = () => ls.get('sync-transport') === 'local';
 const tabId = Math.random().toString(36).slice(2, 8);
-let stopWatchdog = () => {};
-
-/** How often relay connections are checked, and the least time between two checks. */
-const WATCHDOG_MS = 60_000;
-const MIN_CHECK_GAP_MS = 5_000;
-
-/**
- * Keeps the relay connections alive so a device that comes back (a restarted PC, a phone waking up) is
- * found again. Paired devices talk directly once connected, so a dead relay connection goes unnoticed until
- * someone needs to be found: check every minute, and at once when it matters.
- */
-function startWatchdog(transport: Transport, gen: number) {
-  const checkRelays = transport.checkRelays;
-  if (!checkRelays) return () => {};
-  let running = false;
-  let lastAt = 0;
-  const check = async (force = false) => {
-    if (running || gen !== generation || (!force && Date.now() - lastAt < MIN_CHECK_GAP_MS)) return;
-    running = true;
-    lastAt = Date.now();
-    try {
-      const relays = await checkRelays();
-      if (gen === generation) useSync.setState({ relays });
-    } catch (e) {
-      console.warn('[sync] relay check failed', e);
-    } finally {
-      running = false;
-    }
-  };
-  const first = setTimeout(() => void check(true), 8_000);
-  const timer = setInterval(() => void check(), WATCHDOG_MS);
-  const onVisible = () => document.visibilityState === 'visible' && void check();
-  const onOnline = () => void check(true);
-  document.addEventListener('visibilitychange', onVisible);
-  window.addEventListener('online', onOnline);
-  window.addEventListener('pageshow', onVisible);
-  // A device dropping off is when the others need the relays to find it again.
-  let peerCount = useSync.getState().peers.length;
-  const offPeers = useSync.subscribe((s) => {
-    if (s.peers.length < peerCount) void check(true);
-    peerCount = s.peers.length;
-  });
-  checkNow = () => void check(true);
-  return () => {
-    clearTimeout(first);
-    clearInterval(timer);
-    document.removeEventListener('visibilitychange', onVisible);
-    window.removeEventListener('online', onOnline);
-    window.removeEventListener('pageshow', onVisible);
-    offPeers();
-    checkNow = () => {};
-  };
-}
-let checkNow = () => {};
 
 function stop() {
   generation++;
-  stopWatchdog();
-  stopWatchdog = () => {};
   engine?.stop();
   engine = null;
 }
@@ -308,7 +250,7 @@ function stop() {
 async function restart() {
   stop();
   const { group, auto } = useSync.getState();
-  if (!group || !auto) return useSync.setState({ status: 'off', peers: [], relays: undefined });
+  if (!group || !auto) return useSync.setState({ status: 'off', peers: [] });
   const gen = generation;
   useSync.setState({ status: 'connecting', error: undefined });
   let transport: Transport;
@@ -333,7 +275,6 @@ async function restart() {
     },
   );
   useSync.setState({ status: 'online' });
-  stopWatchdog = startWatchdog(transport, gen);
 }
 
 let started = false;
@@ -344,15 +285,10 @@ export function startDeviceSync() {
   if (!engine) void restart();
 }
 
-/**
- * Ask every paired device for anything newer now. With nobody connected, also make sure the relays are
- * reachable and announce this device afresh, so a device that restarted is found without waiting.
- */
+/** Ask every paired device for anything newer now. */
 export function syncDevicesNow() {
-  if (engine && useSync.getState().peers.length) {
-    engine.resync();
-    checkNow();
-  } else void restart().then(() => checkNow());
+  if (engine) engine.resync();
+  else void restart();
 }
 
 /** A new device name should reach peers: reconnect so the hello carries it. */
