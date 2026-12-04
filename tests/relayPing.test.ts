@@ -31,8 +31,11 @@ describe('relay ping', () => {
     const b = fakeSocket(true);
     expect(await pingRelays([a, b] as unknown as WebSocket[], 200)).toBe(2);
     expect(a.closed || b.closed).toBe(false);
-    // The ping subscription is closed again once answered.
-    expect(a.sent.some((m) => m.startsWith('["CLOSE"'))).toBe(true);
+    // No CLOSE: some relays answer it with CLOSED, which Trystero would take as its own subscription failing.
+    expect(a.sent.some((m) => m.startsWith('["CLOSE"'))).toBe(false);
+    // One reused id, so each ping replaces the last on the relay.
+    expect(await pingRelays([a] as unknown as WebSocket[], 200)).toBe(1);
+    expect(new Set(a.sent.map((m) => JSON.parse(m)[1])).size).toBe(1);
   });
 
   it('replaces a socket that looks open but never answers, without waiting for the browser', async () => {
