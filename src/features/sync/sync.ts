@@ -336,42 +336,6 @@ async function restart() {
   stopWatchdog = startWatchdog(transport, gen);
 }
 
-/**
- * When every device drops off, rejoin if none is back by then. The WebRTC link drops after a few seconds
- * without traffic (a laptop's Wi-Fi power saving, a busy network), and the two sides don't always find
- * each other again on their own; a fresh join clears any half-closed connection. Backs off, then gives up
- * (the relay watchdog still finds a device that comes back later).
- */
-const REJOIN_AFTER_MS = [10_000, 20_000, 45_000, 90_000, 180_000, 300_000];
-let rejoinTimer: ReturnType<typeof setTimeout> | undefined;
-let rejoinStep = 0;
-
-function scheduleRejoin() {
-  clearTimeout(rejoinTimer);
-  rejoinTimer = undefined;
-  if (rejoinStep >= REJOIN_AFTER_MS.length) return;
-  rejoinTimer = setTimeout(() => {
-    rejoinTimer = undefined;
-    const { group, auto, peers } = useSync.getState();
-    if (!group || !auto || peers.length) return;
-    rejoinStep++;
-    console.info('[sync] no devices since a drop: rejoining');
-    void restart().then(() => scheduleRejoin());
-  }, REJOIN_AFTER_MS[rejoinStep]);
-}
-
-useSync.subscribe((s, prev) => {
-  if (s.peers.length) {
-    // Connected again: the next drop starts from the shortest wait.
-    clearTimeout(rejoinTimer);
-    rejoinTimer = undefined;
-    rejoinStep = 0;
-  } else if (prev.peers.length && s.group && s.auto && rejoinTimer === undefined) {
-    rejoinStep = 0;
-    scheduleRejoin();
-  }
-});
-
 let started = false;
 /** On launch (after stored state and game data are in). */
 export function startDeviceSync() {
