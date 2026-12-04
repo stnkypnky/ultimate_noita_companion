@@ -23,24 +23,18 @@ const APP_ID = 'ultimate-noita-companion';
  * Nostr relays that carry the handshake. Every device must share at least one, so changing this list strands
  * devices still on an older build unless some entries stay: the first two are the ones Trystero's default pick
  * gave older builds that still work. The rest accepted Trystero's ephemeral events when tested (2026-12).
- * Left out: relay.damus.io (rate-limits, then bans, the announce rate), offchain.pub (web-of-trust only), and
- * nos.lol, nostr.mom and nostr.oxtr.dev: they rate-limit a home with several devices behind one address,
- * which slowed finding a device again after a drop.
+ * Left out: relay.damus.io (rate-limits, then bans, the announce rate) and offchain.pub (web-of-trust only).
  */
 export const RELAYS = [
   'wss://testr.nymble.world',
   'wss://nostr.red5d.dev',
+  'wss://nos.lol',
   'wss://relay.primal.net',
+  'wss://nostr.mom',
   'wss://cdn.satellite.earth',
+  'wss://nostr.oxtr.dev',
   'wss://relay.nostr.net',
 ];
-
-/**
- * The ping's subscription id. Reusing one id replaces the previous ping on the relay, so it needn't be closed:
- * a CLOSE draws a CLOSED reply on some relays, which Trystero takes as its own subscription failing and answers
- * by resubscribing and announcing again on that relay, inviting rate limits.
- */
-const PING_SUB = 'noita-companion-ping';
 
 /** How long a relay gets to answer a ping before its connection counts as dead. */
 const RELAY_PING_MS = 6000;
@@ -56,6 +50,7 @@ export async function pingRelays(sockets: WebSocket[], timeoutMs = RELAY_PING_MS
       (ws) =>
         new Promise<boolean>((resolve) => {
           if (ws.readyState !== WebSocket.OPEN) return resolve(false);
+          const id = `ping${Math.random().toString(36).slice(2, 10)}`;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const finish = (ok: boolean) => {
             clearTimeout(timer);
@@ -63,7 +58,14 @@ export async function pingRelays(sockets: WebSocket[], timeoutMs = RELAY_PING_MS
             resolve(ok);
           };
           // Any reply proves the connection lives (some relays answer a REQ with a NOTICE, not an EOSE).
-          const onMessage = () => finish(true);
+          const onMessage = () => {
+            finish(true);
+            try {
+              ws.send(JSON.stringify(['CLOSE', id]));
+            } catch {
+              /* closing anyway */
+            }
+          };
           ws.addEventListener('message', onMessage);
           timer = setTimeout(() => {
             finish(false);
@@ -71,7 +73,7 @@ export async function pingRelays(sockets: WebSocket[], timeoutMs = RELAY_PING_MS
           }, timeoutMs);
           try {
             // A query that matches nothing: the relay answers at once with end-of-stored-events.
-            ws.send(JSON.stringify(['REQ', PING_SUB, { ids: ['0'.repeat(64)], limit: 1 }]));
+            ws.send(JSON.stringify(['REQ', id, { ids: ['0'.repeat(64)], limit: 1 }]));
           } catch {
             clearTimeout(timer);
             finish(false);
