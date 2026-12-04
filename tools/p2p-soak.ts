@@ -30,13 +30,10 @@ const zombieSockets = () => {
   (window as unknown as { __zombify: () => number }).__zombify = () => all.filter((s) => s.readyState === 1 && !s.dead && (s.dead = true)).length;
 };
 const browser = await chromium.launch();
-// --laptop-exe=<path>: run the "laptop" in another Chromium browser (e.g. Brave) instead.
-const laptopExe = process.argv.find((a) => a.startsWith('--laptop-exe='))?.slice('--laptop-exe='.length);
-const laptopBrowser = laptopExe ? await chromium.launch({ executablePath: laptopExe }) : browser;
 const stamp = () => new Date().toISOString().slice(11, 19);
 
 async function open(base: string, key: string, device: string, tag: string) {
-  const ctx = await (device.includes('Laptop') ? laptopBrowser : browser).newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.addInitScript((n) => localStorage.getItem('device-name') || localStorage.setItem('device-name', n), device);
   await ctx.addInitScript(zombieSockets);
   const page = await ctx.newPage();
@@ -94,4 +91,3 @@ const results = await Promise.all(targets.map(soak));
 console.log('\nresults:');
 for (const r of results) console.log(`  ${r.name}: ${r.drops} drops, ${r.downSec}s disconnected in ${minutes} min`);
 await browser.close();
-if (laptopBrowser !== browser) await laptopBrowser.close();
