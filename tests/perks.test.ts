@@ -63,7 +63,7 @@ describe('perk table', () => {
 });
 
 describe('perks in the cast simulator (real gun.lua)', () => {
-  it('Concentrated Spells: less spread, more damage, longer cast delay, payloads included', () => {
+  it('Concentrated Spells: less spread, more damage, longer cast delay; a payload keeps its delay to itself', () => {
     const plain = runWand(call, req(['LIGHT_BULLET_TRIGGER', 'LIGHT_BULLET'])).casts[0]!;
     const perk = runWand(call, req(['LIGHT_BULLET_TRIGGER', 'LIGHT_BULLET'], ['lower_spread'])).casts[0]!;
     const n = (s: Record<string, unknown>, k: string) => (typeof s[k] === 'number' ? (s[k] as number) : 0);
@@ -71,8 +71,10 @@ describe('perks in the cast simulator (real gun.lua)', () => {
     expect(n(perk.shot.state, 'spread_degrees') - n(plain.shot.state, 'spread_degrees')).toBe(-25);
     const payload = perk.shot.projectiles[0]!.trigger!.shot;
     expect(n(payload.state, 'damage_projectile_add')).toBeCloseTo(0.5);
-    // +2 frames per projectile spell played: the carrier and its payload.
-    expect(perk.cast_delay - plain.cast_delay).toBe(4);
+    // +2 frames per projectile spell played. The carrier's reach the wand, the payload's stay in the payload's state.
+    expect(perk.cast_delay - plain.cast_delay).toBe(2);
+    const plainPayload = plain.shot.projectiles[0]!.trigger!.shot;
+    expect(n(payload.state, 'fire_rate_wait') - n(plainPayload.state, 'fire_rate_wait')).toBe(2);
   });
 
   it('changes nothing without perks, and ignores names gun.lua does not have', () => {

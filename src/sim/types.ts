@@ -46,7 +46,7 @@ export type SimCast = {
   no_mana: number;
   /** Recharge started, in frames. */
   reload?: number;
-  /** Total cast delay in frames, payloads included. */
+  /** Cast delay in frames: the wand's and the root shot's spells. Spells inside a trigger payload add none. */
   cast_delay: number;
   next_frame: number;
   /** shot_effects.recoil_knockback: how hard the cast pushes the caster back. */

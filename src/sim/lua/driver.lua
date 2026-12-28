@@ -171,14 +171,6 @@ end
 ---------------------------------------------------------------------------
 local sim = nil
 
-function total_fire_rate_wait(shot)
-  local sum = shot.state.fire_rate_wait or DEFAULT_STATE.fire_rate_wait
-  for _, p in ipairs(shot.projectiles) do
-    if p.trigger then sum = sum + total_fire_rate_wait(p.trigger.shot) end
-  end
-  return sum
-end
-
 function sim_reset(actions_per_round, shuffle, reload_time, deck_capacity, fire_rate_wait, spread, speed_mult,
                    mana_max, mana_charge, mana_start, hp, max_hp, money, frame0)
   world_reset({ hp = hp, max_hp = max_hp, money = money, frame = frame0 })
@@ -260,9 +252,10 @@ function sim_cast(frame, wand_mana)
   cast.shot = rec.stack[1]
   rec = nil
 
-  -- Cast delay accumulates over every shot registered during the cast, payloads included
-  -- (a Bomb inside a trigger still costs its cast delay). The wand's base delay lives in the root state.
-  local delay = total_fire_rate_wait(cast.shot)
+  -- The wand waits for the root shot's cast delay only. gun.lua gives every trigger payload a shot state of its
+  -- own (create_shot in add_projectile_trigger_*), so a Bomb inside a trigger adds its delay there and the wand
+  -- never sees it. Recharge is different: current_reload_time is one global, so payloads do add to it.
+  local delay = cast.shot.state.fire_rate_wait or DEFAULT_STATE.fire_rate_wait
   cast.cast_delay = delay
   local nf = frame + math.max(delay, 0)
   if cast.reload then nf = math.max(nf, frame + math.max(cast.reload, 0)) end

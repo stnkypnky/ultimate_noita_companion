@@ -65,10 +65,17 @@ describe('wand simulation (real gun.lua)', () => {
     expect(files(p!.trigger!.shot)).toEqual(['bomb.xml']);
   });
 
-  it('adds payload cast delay to the cast', () => {
-    const r = sim(['LIGHT_BULLET_TRIGGER', 'BOMB'], { delay: 10 });
-    // wand 10 + spark bolt 3 + bomb 100
-    expect(r.casts[0]!.cast_delay).toBe(113);
+  it('keeps payload cast delay out of the cast', () => {
+    // wand 10 + spark bolt 3; the bomb's 100 stays in the payload, at any depth
+    expect(sim(['LIGHT_BULLET_TRIGGER', 'BOMB'], { delay: 10 }).casts[0]!.cast_delay).toBe(13);
+    expect(sim(['LIGHT_BULLET_TRIGGER', 'LIGHT_BULLET_TIMER', 'BOMB'], { delay: 10 }).casts[0]!.cast_delay).toBe(13);
+    // Drawn beside the carrier instead, the bomb is in the root shot and does count.
+    expect(sim(['BURST_2', 'BOMB', 'LIGHT_BULLET_TRIGGER', 'LIGHT_BULLET'], { delay: 10 }).casts[0]!.cast_delay).toBe(113);
+  });
+
+  it('still adds payload recharge to the cast', () => {
+    const r = sim(['LIGHT_BULLET_TRIGGER', 'RECHARGE', 'LIGHT_BULLET']);
+    expect(r.casts[0]!.reload).toBeLessThan(20);
   });
 
   it('applies modifiers to the shot they are drawn into', () => {

@@ -740,7 +740,8 @@ describe('projection wands: Pollen trigger loops (wiki: Pollen; reddit "A vanill
     const { spawned } = world(spiral, 240);
     const count = (f: string) => spawned.filter((s) => s === f).length;
     // One lance per cast, but a stream of Pollen, each one's death casting the Spark Bolt payload.
-    expect(count('lance_holy.xml')).toBeLessThan(10);
+    // (The modifiers sit inside the timer's payload, so their cast delay doesn't slow the wand: 12 casts in 240 frames.)
+    expect(count('lance_holy.xml')).toBeLessThan(15);
     expect(count('pollen.xml')).toBeGreaterThan(20 * count('lance_holy.xml'));
     expect(count('light_bullet.xml')).toBeGreaterThan(20 * count('lance_holy.xml'));
   });

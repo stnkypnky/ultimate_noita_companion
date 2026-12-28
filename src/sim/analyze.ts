@@ -259,7 +259,10 @@ export class Analyzer {
     return s.projectiles.map((p) => this.view(p, s, played, depth));
   }
 
-  /** The wand's own delay first, then every played spell and perk modifier, payloads included, in play order. */
+  /**
+   * The wand's own delay first, then every played spell and perk modifier, payloads included, in play order.
+   * A payload's rows carry mana and recharge but no cast delay: that stays inside the payload.
+   */
   private timing(c: SimCast): TimingRow[] {
     const rows: TimingRow[] = [];
     const walk = (s: SimShot, payload: boolean) => {
@@ -270,7 +273,7 @@ export class Analyzer {
         rows.push({
           ...(st.mod ? { perkId: perkForModifier(st.mod) } : { spell: this.stepSpell(st) }),
           payload,
-          delay: st.d.fire_rate_wait ?? 0,
+          delay: payload ? 0 : (st.d.fire_rate_wait ?? 0),
           reload: st.reload,
           mana: st.mana,
         });
